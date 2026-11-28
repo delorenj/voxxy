@@ -55,7 +55,7 @@ audio. `timeout` is the seconds one request may take (default 120); the plugin
 reads it per request.
 
 For a protected deployment, put the secret in `VOX_API_KEY` (or
-`tts.vox.api_key`), or a 1Password reference in `VOX_API_KEY_REF` (or
+`tts.vox.api_key`), or a DeLoSecrets reference in `VOX_API_KEY_REF` (or
 `tts.vox.api_key_ref`); it is sent as Bearer and `X-API-Key` authentication. A
 failed reference read is retried on the next request, never cached.
 

@@ -54,7 +54,7 @@ def _read_file_ref(ref: str) -> str | None:
 
 
 def is_key_ref(ref: str) -> bool:
-    """A reference the CLI can resolve: ``op://...`` (1Password) or ``file:<path>[#NAME]``."""
+    """A reference the CLI can resolve: ``op://...`` (DeLoSecrets) or ``file:<path>[#NAME]``."""
     return ref.startswith("op://") or ref.startswith("file:")
 
 

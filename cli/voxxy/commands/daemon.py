@@ -1,7 +1,7 @@
 """Daemon lifecycle commands: start, stop, restart, status, reset, install.
 
 These commands manage the docker compose stack that backs voxxy-core and its
-engine sidecars. All stack mutations go through 1Password via compose_up /
+engine sidecars. All stack mutations go through DeLoSecrets via compose_up /
 compose_down; the CLI never reads secrets directly.
 
 Design notes:

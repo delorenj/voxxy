@@ -1,4 +1,4 @@
-"""Docker + 1Password subprocess helpers for the voxxy CLI.
+"""Docker + DeLoSecrets subprocess helpers for the voxxy CLI.
 
 Design notes:
 - All stack mutations go through `op run --env-file .env.template -- docker compose ...`
@@ -39,7 +39,7 @@ class DockerError(RuntimeError):
 
 
 def ensure_op_authed() -> None:
-    """Verify that the 1Password CLI is authenticated.
+    """Verify that the `op` CLI is authenticated.
 
     Raises DockerError if `op account list` fails (unauthenticated or op missing).
     Called before any compose_up/compose_down so the user gets a clear message

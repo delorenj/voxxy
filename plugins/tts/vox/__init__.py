@@ -319,7 +319,7 @@ class VoxTTSProvider(TTSProvider):
         value = self._api_key or config.get("api_key") or os.environ.get("VOX_API_KEY")
         if value:
             return str(value).strip() or None
-        # A 1Password reference (config `api_key_ref` or $VOX_API_KEY_REF), read once.
+        # A DeLoSecrets reference (config `api_key_ref` or $VOX_API_KEY_REF), read once.
         ref = str(config.get("api_key_ref") or os.environ.get("VOX_API_KEY_REF") or "").strip()
         return _read_op_ref(ref) if ref else None
 

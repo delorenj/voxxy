@@ -32,7 +32,7 @@ Voice profile metadata lives in a host postgres DB (`vox`); reference WAV bytes 
 
 ## Common commands
 
-Primary surface is `voxxy` (installed globally via `uv tool install /home/delorenj/code/voxxy/cli`). It wraps `docker compose -f compose.yml -f compose.engines.yml` with `op run` so ElevenLabs / postgres secrets stay in 1password, and persists the current engine order in `.voxxy.state.json` (gitignored).
+Primary surface is `voxxy` (installed globally via `uv tool install /home/delorenj/code/voxxy/cli`). It wraps `docker compose -f compose.yml -f compose.engines.yml` with `op run` so ElevenLabs / postgres secrets stay in DeLoSecrets, and persists the current engine order in `.voxxy.state.json` (gitignored).
 
 ```bash
 # Stack lifecycle

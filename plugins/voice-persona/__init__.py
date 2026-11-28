@@ -318,7 +318,7 @@ def _vox_settings() -> Tuple[str, Optional[str]]:
     base = str(section.get("base_url") or os.environ.get("VOX_URL") or DEFAULT_VOX_URL).strip().rstrip("/")
     key = str(section.get("api_key") or os.environ.get("VOX_API_KEY") or "").strip()
     if not key:
-        # A 1Password reference (tts.vox.api_key_ref or $VOX_API_KEY_REF), read once: the vox provider's convention.
+        # A DeLoSecrets reference (tts.vox.api_key_ref or $VOX_API_KEY_REF), read once: the vox provider's convention.
         ref = str(section.get("api_key_ref") or os.environ.get("VOX_API_KEY_REF") or "").strip()
         key = (_read_op_ref(ref) or "") if ref else ""
     return base or DEFAULT_VOX_URL, key or None

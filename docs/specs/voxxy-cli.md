@@ -301,7 +301,7 @@ voxxy/
 ### Never do
 
 - Don't reimplement `docker compose` — always subprocess.
-- Don't read secrets from the project's `.env` or 1password directly; always go through `op run --env-file`.
+- Don't read secrets from the project's `.env` or DeLoSecrets directly; always go through `op run --env-file`.
 - Don't cache `/healthz` responses; they're cheap and staleness hurts `engine use`.
 - Don't silently swallow docker subprocess failures; surface stderr verbatim.
 - Don't write to the voices bind mount from the CLI (`/data/voices` inside core). Use the HTTP API.

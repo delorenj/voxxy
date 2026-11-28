@@ -81,7 +81,7 @@ response carries an `engine` field (and `X-Vox-Engine` header on
 ## Quick start
 
 `voxxy` is the primary operator surface. It wraps `docker compose` + `op run`
-so 1password secrets never land plaintext on disk, and it persists per-project
+so DeLoSecrets secrets never land plaintext on disk, and it persists per-project
 state (current engine order, last change) in `.voxxy.state.json`.
 
 ```bash
