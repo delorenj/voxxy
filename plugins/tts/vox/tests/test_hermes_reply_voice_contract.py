@@ -261,3 +261,84 @@ def test_persona_transform_and_synthesis_share_registered_voice(tmp_path, monkey
     assert result["success"] is True, result
     assert seen == ["peter"]
     assert [r["voice"] for r in rt.requests] == ["peter"]
+
+
+def test_known_gap_cleared_fallback_drifts_between_chunks(tmp_path, reply_runtime):
+    """OBSERVATION, not AC: an absent tts.voice has no reply-level snapshot."""
+    rt = reply_runtime
+    home = tmp_path / "cleared-agent"
+    render_config(home, service_voice="carlin", cap=30)
+    rt.on_post.side_effect = lambda: render_config(home, service_voice="brule", cap=30)
+    with profile_home(home):
+        result = json.loads(rt.tool.text_to_speech_tool(
+            "First sentence is ready. Second sentence is ready.",
+            str(home / "cleared.ogg"), transform_text=False))
+    assert result["success"] is True and result["chunk_count"] == 2
+    assert [r["voice"] for r in rt.requests] == ["carlin", "brule"]
+
+
+def test_known_gap_legacy_pin_drifts_between_chunks(tmp_path, monkeypatch, reply_runtime):
+    """OBSERVATION, not AC: the mutable legacy fallback also changes mid-reply."""
+    rt = reply_runtime
+    home = tmp_path / "legacy-agent"
+    render_config(home, service_voice=None, cap=30)
+    monkeypatch.setenv("VOX_VOICE", "carlin")
+    rt.on_post.side_effect = lambda: monkeypatch.setenv("VOX_VOICE", "brule")
+    with profile_home(home):
+        result = json.loads(rt.tool.text_to_speech_tool(
+            "First sentence is ready. Second sentence is ready.",
+            str(home / "legacy.ogg"), transform_text=False))
+    assert result["success"] is True and result["chunk_count"] == 2
+    assert [r["voice"] for r in rt.requests] == ["carlin", "brule"]
+
+
+def test_known_gap_cleared_persona_and_synthesis_diverge(tmp_path, monkeypatch, reply_runtime):
+    """OBSERVATION, not AC: fallback can change between hook and provider."""
+    import importlib.util
+    import sys
+    from hermes_cli import plugins
+
+    rt = reply_runtime
+    home = tmp_path / "persona-agent"
+    render_config(home, service_voice="carlin")
+    config = yaml.safe_load((home / "config.yaml").read_text())
+    config["tts"]["persona"] = {"enabled": True}
+    (home / "config.yaml").write_text(yaml.safe_dump(config))
+    source = Path(__file__).resolve().parents[3] / "voice-persona" / "__init__.py"
+    spec = importlib.util.spec_from_file_location("reply_persona_gap_under_test", source)
+    assert spec and spec.loader
+    persona = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, persona)
+    spec.loader.exec_module(persona)
+    seen = []
+    monkeypatch.setattr(persona, "_fetch_voice_record", lambda base, voice, *args: seen.append(voice) or {})
+
+    def rewrite(*args, **kwargs):
+        render_config(home, service_voice="brule")
+        return "A short reply."
+
+    monkeypatch.setattr(persona, "_call_llm_text", rewrite)
+    monkeypatch.setattr(plugins, "has_hook", lambda name: name == "transform_tts_text")
+    monkeypatch.setattr(plugins, "invoke_hook", lambda name, **kwargs: [persona.transform_tts_text(**kwargs)])
+    with profile_home(home):
+        result = json.loads(rt.tool.text_to_speech_tool("A short reply.", str(home / "persona.ogg")))
+    assert result["success"] is True
+    assert seen == ["carlin"]
+    assert [r["voice"] for r in rt.requests] == ["brule"]
+
+
+def test_known_gap_http_200_stock_fallback_still_delivers(tmp_path, reply_runtime):
+    """OBSERVATION, not AC: success does not guarantee the selected clone."""
+    rt = reply_runtime
+    home = tmp_path / "stock-fallback-agent"
+    render_config(home, "carlin")
+
+    def handle(request):
+        if request.url.path == "/synthesize-url":
+            return httpx.Response(200, json={"audio_url": "/audio/mock.ogg", "engine": "elevenlabs"})
+        return httpx.Response(200, content=_ogg_opus_bytes())
+
+    rt.provider._transport = httpx.MockTransport(handle)
+    result = rt.reply(home)
+    assert result["success"] is True
+    assert rt.delivery.call_count == 1

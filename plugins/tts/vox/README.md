@@ -67,11 +67,21 @@ Vox honors it over every default, including a stale process-wide `VOX_VOICE`.
 `tts.vox.voice` is a provider fallback, not a second assignment store. Blank or
 non-string voice values are treated as absent.
 
-A changed or cleared rendered `tts.voice` is read on the next TTS invocation by
-the ordinary Hermes config loader. Clearing falls back to `tts.vox.voice`, then
-`VOX_VOICE`, then `rick`; it does not mean "mute". No assignment is cached by this
-plugin. An explicit voice supplied for an in-flight invocation remains selected
-for every chunk even if the file or environment changes during synthesis.
+A changed or cleared rendered `tts.voice` can be read on the next TTS
+invocation **only when Hermes loads live profile config**. Hermes managed workers
+bind a frozen session config: later edits do not take effect until an authorized
+new session/worker boundary. Clearing selects the next available default
+(`tts.vox.voice`, then `VOX_VOICE`, then `rick`); it does not mean "mute".
+
+An explicit voice supplied for one in-flight whole-file invocation stays selected
+for its chunks. With no top-level voice, fallback is re-resolved per chunk: a
+change to `tts.vox.voice` or `VOX_VOICE` can switch voices within one reply. The
+persona transform can also select one fallback voice and synthesis another if
+that default changes during rewriting. Sentence streaming starts a separate
+TTS invocation for each sentence and has no reply-level voice snapshot. A
+child's result delivered through a parent-source auto-TTS path uses the parent
+profile because that path carries no delegated responder identity. These are
+**open Hermes owner seams**, not accepted end-to-end reply-voice behavior.
 
 **Compatibility change:** an old `VOX_VOICE` pin no longer overrides either
 `tts.voice` or `tts.vox.voice`. It works only when both are absent. Existing

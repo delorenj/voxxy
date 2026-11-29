@@ -73,8 +73,13 @@ a voice clip keeps its persona. The server stores the slug only; it never reads 
 At speak time (only when `auto_from_voice` is true, a voice is set and the TTS provider is `vox`
 or unspecified) the plugin does `GET {base}/voices/{voice}`. With provider `vox`,
 a nonblank voice supplied by Hermes wins, then `tts.vox.voice`, then the legacy
-`VOX_VOICE` default. A process pin cannot change the persona of a registered reply
-voice. With none of these set the hook leaves the text unchanged. Explicit
+`VOX_VOICE` default. A process pin cannot change the persona of a nonblank
+registered voice passed by Hermes. This precedence is not a reply-level
+snapshot: with no top-level `tts.voice`, a change to `tts.vox.voice` during the
+rewrite can select one persona voice and a different synthesis voice. Managed
+workers also hold a frozen config, so rendered assignment edits may not reach
+the next invocation. See the [review checkpoint](../tts/vox/docs/reply-voice-review-checkpoint.md).
+With none of these set the hook leaves the text unchanged. Explicit
 profile `file` / `name` overrides remain unchanged:
 
 - base URL: `tts.vox.base_url` from the profile config, else env `VOX_URL`, else `https://vox.delo.sh`
