@@ -8,8 +8,8 @@ registry rather than falling through to Edge.
 ## Behavior
 
 - reads `tts.vox.base_url` (default `https://vox.delo.sh`)
-- resolves the voice as `VOX_VOICE` → the voice Hermes passes (`tts.voice`) →
-  `tts.vox.voice` → `rick`
+- resolves the voice as the nonblank voice Hermes passes (scoped `tts.voice`) →
+  constructor default (if supplied) → `tts.vox.voice` → legacy `VOX_VOICE` → `rick`
 - lists Vox voices from `GET /voices`
 - checks usable engine health via `GET /healthz`, without raising on failure
 - calls `POST /synthesize-url` for `ogg`/`opus`, downloads the returned
@@ -59,22 +59,30 @@ For a protected deployment, put the secret in `VOX_API_KEY` (or
 `tts.vox.api_key_ref`); it is sent as Bearer and `X-API-Key` authentication. A
 failed reference read is retried on the next request, never cached.
 
-## Per-agent voices on a shared config (`VOX_VOICE`)
+## Registered reply voices and legacy `VOX_VOICE`
 
-Most fleet agents symlink one `~/.hermes/config.yaml`, so `tts.voice` is a
-fleet-wide setting — changing it repaints every agent. `VOX_VOICE` pins one
-agent's voice without forking that config:
+The assignment owner renders the selected voice into the responding Hermes
+profile's **`tts.voice`**. Hermes passes that scoped value as `synthesize(voice=...)`;
+Vox honors it over every default, including a stale process-wide `VOX_VOICE`.
+`tts.vox.voice` is a provider fallback, not a second assignment store. Blank or
+non-string voice values are treated as absent.
 
-```ini
-# ~/.config/systemd/user/hermes-<agent>-gateway.service.d/vox-voice.conf
-[Service]
-Environment=VOX_VOICE=mitch
-```
+A changed or cleared rendered `tts.voice` is read on the next TTS invocation by
+the ordinary Hermes config loader. Clearing falls back to `tts.vox.voice`, then
+`VOX_VOICE`, then `rick`; it does not mean "mute". No assignment is cached by this
+plugin. An explicit voice supplied for an in-flight invocation remains selected
+for every chunk even if the file or environment changes during synthesis.
 
-`VOX_VOICE` deliberately outranks the voice Hermes passes in. Nothing explicit
-is being overridden: Hermes' `text_to_speech_tool` takes no per-call voice
-argument, so the value it passes is just the shared `tts.voice` default. A
-blank or whitespace-only `VOX_VOICE` is treated as unset.
+**Compatibility change:** an old `VOX_VOICE` pin no longer overrides either
+`tts.voice` or `tts.vox.voice`. It works only when both are absent. Existing
+shared-config installations must migrate their intended per-agent choices via
+the canonical assignment owner before removing legacy pins. This source change
+does not edit any assignment, profile, systemd unit or installed plugin.
+
+See [the Hermes reply-voice boundary](docs/hermes-reply-voice-contract.md) for
+actual source anchors, mocked entrypoint proof, delegated-responder limitations,
+and the separately authorized migration/live-verification gates. Holocene is a
+consumer, not another roster or assignment writer.
 
 ## Canonical-name migration
 

@@ -71,9 +71,11 @@ explicitly no persona; anything else = a persona id, the basename of `personas/<
 a voice clip keeps its persona. The server stores the slug only; it never reads persona files.
 
 At speak time (only when `auto_from_voice` is true, a voice is set and the TTS provider is `vox`
-or unspecified) the plugin does `GET {base}/voices/{voice}`. With provider `vox` the voice is
-`$VOX_VOICE` when that env pin is set (the `vox` TTS provider speaks it in preference to `tts.voice`),
-else the configured voice:
+or unspecified) the plugin does `GET {base}/voices/{voice}`. With provider `vox`,
+a nonblank voice supplied by Hermes wins, then `tts.vox.voice`, then the legacy
+`VOX_VOICE` default. A process pin cannot change the persona of a registered reply
+voice. With none of these set the hook leaves the text unchanged. Explicit
+profile `file` / `name` overrides remain unchanged:
 
 - base URL: `tts.vox.base_url` from the profile config, else env `VOX_URL`, else `https://vox.delo.sh`
 - auth: `tts.vox.api_key` else env `VOX_API_KEY`, sent as `Authorization: Bearer` and `X-API-Key`
