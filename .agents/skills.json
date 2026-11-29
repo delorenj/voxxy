@@ -50,8 +50,7 @@
     "task-triage",
     "taste-design",
     "taxonomy-steward",
-    "vox-tts",
-    "g33-33god-integration"
+    "vox-tts"
   ],
   "exclude": [
     "bmad-build",
