@@ -438,9 +438,13 @@ def resolve_persona(cfg: PersonaConfig, voice: Optional[str], provider: Optional
     if cfg.auto_from_voice:
         provider_key = (provider or "").strip().lower()
         if provider_key == "vox":
-            # The vox TTS provider speaks $VOX_VOICE when it is set (a per-process pin that beats the
-            # shared tts.voice), so that is the voice whose persona matters.
-            voice = os.environ.get("VOX_VOICE", "").strip() or voice
+            # Follow the same voice as synthesis, never repaint a supplied
+            # reply snapshot with a legacy process default.
+            tts = _load_config().get("tts")
+            section = (tts.get("vox") or tts.get("voxxy")) if isinstance(tts, dict) else None
+            configured = section.get("voice") if isinstance(section, dict) else None
+            voice = next((value.strip() for value in (voice, configured, os.environ.get("VOX_VOICE"))
+                          if isinstance(value, str) and value.strip()), None)
         if not _normalize_voice(voice):
             return None
         if provider_key in ("", "vox"):

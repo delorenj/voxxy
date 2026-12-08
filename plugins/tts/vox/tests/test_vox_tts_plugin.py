@@ -105,39 +105,47 @@ def test_synthesize_ogg_downloads_local_telegram_artifact_and_honors_rick(tmp_pa
     ]
 
 
-def test_vox_voice_env_pins_one_agent_against_shared_fleet_config(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("requested", "configured", "env_voice", "expected"),
+    [
+        (" carlin ", "brule", "legacy-pin", "carlin"),
+        (None, "brule", "legacy-pin", "brule"),
+        ("   ", "brule", "legacy-pin", "brule"),
+        (None, None, " legacy-pin ", "legacy-pin"),
+        (None, "   ", "legacy-pin", "legacy-pin"),
+        (None, {"bad": "voice"}, "legacy-pin", "legacy-pin"),
+        (123, None, "legacy-pin", "legacy-pin"),
+        (None, None, "   ", "rick"),
+        (None, None, None, "rick"),
+    ],
+)
+def test_reply_voice_precedence_and_safe_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    requested, configured, env_voice, expected,
 ) -> None:
-    """``VOX_VOICE`` outranks the voice Hermes passes from ``tts.voice``.
-
-    Fleet agents share one ``config.yaml`` by symlink, so the passed voice
-    is the fleet default, not a per-call choice. Pinning ``VOX_VOICE`` in an
-    agent's systemd unit is what gives that agent its own voice.
-    """
     module = _load_plugin_module()
-    calls: list[dict | None] = []
+    calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(json.loads(request.content) if request.content else None)
-        return httpx.Response(200, content=_wav_bytes(), headers={"content-type": "audio/wav"})
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, content=_wav_bytes())
 
-    provider = module.VoxTTSProvider(
-        base_url="https://vox.example", transport=httpx.MockTransport(handler)
-    )
+    monkeypatch.setattr(module.VoxTTSProvider, "_service_config", staticmethod(lambda: {"voice": configured}))
+    if env_voice is not None:
+        monkeypatch.setenv("VOX_VOICE", env_voice)
+    provider = module.VoxTTSProvider(base_url="https://vox.example", transport=httpx.MockTransport(handler))
+    provider.synthesize("hello", str(tmp_path / "reply.wav"), voice=requested, format="wav")
+    assert calls == [{"text": "hello", "voice": expected}]
+    assert provider.default_voice() == (configured.strip() if isinstance(configured, str) and configured.strip()
+                                        else (env_voice or "").strip() or "rick")
 
-    monkeypatch.setenv("VOX_VOICE", "mitch")
-    provider.synthesize("hello", str(tmp_path / "a.wav"), voice="rick", format="wav")
-    assert calls[-1] == {"text": "hello", "voice": "mitch"}
-    assert provider.default_voice() == "mitch"
 
-    # Blank env is treated as unset, not as a request for an empty voice.
-    monkeypatch.setenv("VOX_VOICE", "   ")
-    provider.synthesize("hello", str(tmp_path / "b.wav"), voice="rick", format="wav")
-    assert calls[-1] == {"text": "hello", "voice": "rick"}
-
-    monkeypatch.delenv("VOX_VOICE", raising=False)
-    provider.synthesize("hello", str(tmp_path / "c.wav"), voice="rick", format="wav")
-    assert calls[-1] == {"text": "hello", "voice": "rick"}
+def test_constructor_voice_is_a_default_not_an_override(monkeypatch) -> None:
+    module = _load_plugin_module()
+    monkeypatch.setenv("VOX_VOICE", "legacy-pin")
+    provider = module.VoxTTSProvider(default_voice="brule")
+    assert provider.default_voice() == "brule"
+    assert provider._resolve_voice("carlin") == "carlin"
 
 
 def test_warns_when_fallback_engine_bypasses_the_voice_clone(

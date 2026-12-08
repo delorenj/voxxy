@@ -125,7 +125,7 @@ class VoxTTSProvider(TTSProvider):
         return voices
 
     def default_voice(self) -> Optional[str]:
-        return self._env_voice() or self._resolve_default_voice()
+        return self._resolve_default_voice()
 
     def get_setup_schema(self) -> Dict[str, Any]:
         return {
@@ -273,27 +273,22 @@ class VoxTTSProvider(TTSProvider):
         return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
 
     def _resolve_default_voice(self) -> str:
-        configured = self._default_voice or self._service_config().get("voice") or DEFAULT_VOICE
-        return str(configured).strip() or DEFAULT_VOICE
+        for candidate in (self._default_voice, self._service_config().get("voice"), self._env_voice()):
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return DEFAULT_VOICE
 
     @staticmethod
     def _env_voice() -> Optional[str]:
-        """Per-process voice pin from ``VOX_VOICE``."""
+        """Legacy process default, used only when no configured voice exists."""
         return os.environ.get("VOX_VOICE", "").strip() or None
 
     def _resolve_voice(self, requested: Optional[str]) -> str:
-        """Resolve the voice for one synthesis call.
+        """Honor Hermes' scoped voice snapshot before provider/process defaults.
 
-        ``VOX_VOICE`` wins on purpose. Most fleet agents share a single
-        ``config.yaml`` by symlink, so ``tts.voice`` is fleet-wide; pinning
-        the voice in an agent's systemd unit is the only way to give one
-        agent its own voice without forking that config. Nothing explicit
-        is being overridden — Hermes' ``text_to_speech_tool`` has no
-        per-call voice argument, so ``requested`` is itself just the
-        shared ``tts.voice`` config value.
+        The caller owns assignment resolution (including responder identity).
+        Do not cache or re-resolve a supplied voice from mutable process state.
         """
-        if env_voice := self._env_voice():
-            return env_voice
         if isinstance(requested, str) and requested.strip():
             return requested.strip()
         return self._resolve_default_voice()
