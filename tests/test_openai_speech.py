@@ -148,11 +148,43 @@ def test_models_lists_vox_and_vox_local(vox) -> None:
     assert [m["id"] for m in r.json()["data"]] == ["vox-local", "vox"]
 
 
+def test_voices_catalog_has_the_esperanto_shape(vox) -> None:
+    client = vox(FakeEngine("voxcpm"))
+    client.repo.voices["house-f1"].tags = ["house", "female"]  # type: ignore[attr-defined]
+    client.repo.voices["rick"].persona = "rick-sanchez"  # type: ignore[attr-defined]
+    r = client.get("/v1/audio/voices")
+    assert r.status_code == 200
+    voices = {v["id"]: v for v in r.json()["voices"]}
+    assert set(voices) == {"house-f1", "rick"}
+    assert voices["house-f1"]["gender"] == "FEMALE"  # "female" must not read as "male"
+    assert voices["house-f1"]["name"] == "House F1"
+    assert voices["rick"]["persona"] == "rick-sanchez"
+    assert "persona rick-sanchez" in voices["rick"]["description"]
+    for v in voices.values():
+        assert {"id", "name", "gender", "language_code", "description"} <= set(v)
+
+
+def test_voices_catalog_hides_voices_that_may_not_speak(vox) -> None:
+    from app.voices import Voice
+
+    client = vox(FakeEngine("voxcpm"))
+    client.repo.voices["pending"] = Voice(  # type: ignore[attr-defined]
+        name="pending", display_name="Pending", wav_path="rick.wav", duration_s=10.0, prompt_text=None,
+        tags=["own", "consent-pending"])
+    client.repo.voices["none-persona"] = Voice(  # type: ignore[attr-defined]
+        name="none-persona", display_name="NP", wav_path="rick.wav", duration_s=10.0, prompt_text=None,
+        tags=[], persona="none")
+    ids = {v["id"]: v for v in client.get("/v1/audio/voices").json()["voices"]}
+    assert "pending" not in ids
+    assert ids["none-persona"]["persona"] is None
+
+
 def test_auth_applies_to_v1_routes(vox, wav, monkeypatch) -> None:
     client = vox(FakeEngine("voxcpm", wav=wav))
     monkeypatch.setenv("VOX_API_KEY", "s3cret")
     assert _speak(client).status_code == 401
     assert client.get("/v1/models").status_code == 401
+    assert client.get("/v1/audio/voices").status_code == 401
     ok = client.post(
         "/v1/audio/speech", json={"input": "hi", "response_format": "wav"},
         headers={"Authorization": "Bearer s3cret"})

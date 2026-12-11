@@ -1044,6 +1044,44 @@ async def openai_models() -> dict:
     }
 
 
+def _voice_gender(tags: list[str]) -> str:
+    tagset = {t.lower() for t in tags}
+    if "female" in tagset:
+        return "FEMALE"
+    if "male" in tagset:
+        return "MALE"
+    return "NEUTRAL"
+
+
+@app.get("/v1/audio/voices")
+async def openai_voices() -> dict:
+    """The voice catalog for OpenAI-compatible TTS clients that list voices before speaking.
+
+    The shape is the one esperanto's ``openai-compatible`` TTS provider reads (Open Notebook validates
+    podcast speakers against it): ``{"voices": [{"id", "name", "gender", "language_code", "description"}]}``.
+    Only voices that may speak are listed (``synthesis_block_reason``), so a client never picks a voice that
+    would answer 403. ``persona`` and ``tags`` ride along for clients that cast speakers from personas.
+    """
+    assert _repo is not None
+    voices = []
+    for v in await _repo.list():
+        if consent_mod.synthesis_block_reason(v.tags):
+            continue
+        tags = consent_mod.public_tags(v.tags)
+        persona = v.persona if v.persona and v.persona != "none" else None
+        description = ", ".join([*([f"persona {persona}"] if persona else []), *tags])
+        voices.append({
+            "id": v.name,
+            "name": v.display_name or v.name,
+            "gender": _voice_gender(tags),
+            "language_code": "en-US",
+            "description": description,
+            "persona": persona,
+            "tags": tags,
+        })
+    return {"object": "list", "voices": voices}
+
+
 @app.get("/audio/{cache_id}.ogg", name="get_audio")
 async def get_audio(cache_id: str) -> FileResponse:
     """Serve a cached OGG/Opus blob. Called by Telegram when sendVoice fires."""

@@ -204,6 +204,12 @@ are down. To refuse that, send `"model": "vox-local"` (or any `vox-local-*`) or 
 instead of answering in another voice. Use it for anything that must sound like your voice.
 
 Errors use OpenAI's envelope: `{"error": {"message", "type", "param", "code"}}`; a bad request is `400`.
+
+**Voice catalog.** `GET /v1/audio/voices` lists the voices a client may pick, in the shape esperanto's
+`openai-compatible` TTS provider reads: `{"voices": [{"id", "name", "gender", "language_code", "description",
+"persona", "tags"}]}`. `id` is the vox voice name to send as `voice`; `gender` comes from the `male`/`female`
+tags; voices the consent gate would refuse are left out. Open Notebook uses it to validate podcast speakers
+and its podcast cast installer (`integrations/open-notebook/`) uses `persona` to cast speakers.
 Auth is the same as every other data-plane route: when `VOX_API_KEY` is set, send it as `Authorization: Bearer <key>`
 (what OpenAI clients do) or `X-API-Key`. The relay sends its `EARSHOT_RELAY_TTS_API_KEY` as that Bearer token.
 Synthesis runs about 21 characters per second, so give a client's timeout room (`EARSHOT_RELAY_TTS_TIMEOUT_S`).
