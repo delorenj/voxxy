@@ -1,0 +1,47 @@
+{
+  "provider": "openai_compatible",
+  "credentialName": "Voxxy",
+  "baseUrl": "https://vox.delo.sh/v1",
+  "keyRef": "op://DeLoSecrets/mpxfavdfzeqh7ahqc2r3qa6aki/credential",
+  "apiBase": "http://127.0.0.1:8502/api",
+  "model": "vox-local",
+  "personas": "plugins/voice-persona/personas",
+  "voicePools": {
+    "male": ["house-m1", "house-m2"],
+    "female": ["house-f1", "house-f2"]
+  },
+  "episodeTemplate": "tech_discussion",
+  "casts": [
+    {
+      "name": "voxxy_family_guy",
+      "description": "Peter, Brian and Meg Griffin argue it out (Voxxy voices)",
+      "voices": ["peter", "brian", "meg"],
+      "numSegments": 4
+    },
+    {
+      "name": "voxxy_rick_and_morty",
+      "description": "Rick explains, Morty panics (Voxxy voices)",
+      "voices": ["rick", "morty"],
+      "numSegments": 4
+    },
+    {
+      "name": "voxxy_legends",
+      "description": "George Carlin, Christopher Walken and Morgan Freeman (Voxxy voices)",
+      "voices": ["carlin", "walken", "morgan"],
+      "numSegments": 4
+    },
+    {
+      "name": "voxxy_kurzgesagt",
+      "description": "The Kurzgesagt narrator explains it, solo (Voxxy voice)",
+      "voices": ["kurzgesagt"],
+      "names": {"kurzgesagt": "Steve Taylor"},
+      "numSegments": 3
+    },
+    {
+      "name": "voxxy_wildcards",
+      "description": "Arnold, Dr. Steve Brule and Marge Simpson (Voxxy voices)",
+      "voices": ["arnold", "brule", "marge"],
+      "numSegments": 4
+    }
+  ]
+}

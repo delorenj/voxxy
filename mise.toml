@@ -124,6 +124,14 @@ description = "Live check of per-request references, fail-closed routing, X-Vox-
 run = "python3 scripts/smoke_voice_source.py"
 
 # ---------------------------------------------------------------------------
+# Integrations
+# ---------------------------------------------------------------------------
+
+[tasks."integrate:open-notebook"]
+description = "Make Voxxy the podcast TTS of an Open Notebook instance (credential, default TTS, persona casts). Usage: mise run integrate:open-notebook plan|install|check|probe."
+run = "python3 integrations/open-notebook/voxxy_open_notebook.py"
+
+# ---------------------------------------------------------------------------
 # Raw-compose holdouts — build ops and postgres migrations
 # ---------------------------------------------------------------------------
 
