@@ -135,7 +135,10 @@ def fetch_catalog(config: dict, key: str) -> dict[str, dict]:
 # ---------------------------------------------------------------- personas
 
 def parse_persona(text: str) -> dict:
-    """Frontmatter name/description, the intro paragraph, and the speech-tic bullets."""
+    """Frontmatter name/description/voices, the intro paragraph, the speech rules and the worldview.
+
+    Persona files differ: most keep bullets under "Voice and speech tics" and a "Worldview" section,
+    some number their rules under "Speech rules" and explain themselves under "The core joke"."""
     meta, body = {}, text
     match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.S)
     if match:
@@ -152,14 +155,18 @@ def parse_persona(text: str) -> dict:
         elif not line.startswith("# "):
             sections[current].append(line)
     intro = " ".join(" ".join(sections[""]).split())
-    tics, bullet = [], None
-    for line in next((v for k, v in sections.items() if k.startswith("voice")), []):
-        if line.startswith("- "):
-            bullet = line[2:].strip()
-            tics.append(bullet)
-        elif bullet is not None and line.strip():
+    def section(*prefixes):
+        return next((v for k, v in sections.items() if k and k.startswith(prefixes)), [])
+
+    tics = []
+    for line in section("voice", "speech"):
+        item = re.match(r"^(?:- |\d+\. )(.*)$", line)
+        if item:
+            tics.append(item.group(1).strip())
+        elif tics and line.strip():
             tics[-1] += " " + line.strip()
-    worldview = " ".join(" ".join(next((v for k, v in sections.items() if k.startswith("worldview")), [])).split())
+    tics = [t.replace("**", "") for t in tics]
+    worldview = " ".join(" ".join(section("worldview") or section("the core joke")).split()).replace("**", "")
     voices = [v.strip() for v in meta.get("voices", "").strip("[]").split(",") if v.strip()]
     return {"name": meta.get("name", ""), "description": meta.get("description", ""), "voices": voices,
             "intro": intro, "tics": tics, "worldview": worldview}
@@ -228,16 +235,22 @@ def stock_gender(voice_id: str) -> str | None:
     return None
 
 
-def map_voices(speakers: list[dict], catalog: dict, pools: dict) -> dict[int, str]:
-    """index -> Voxxy voice for each speaker whose voice id Voxxy does not serve.
-    Speakers keep distinct voices; a gender pool that runs dry borrows the other one."""
+def map_voices(speakers: list[dict], catalog: dict, pools: dict, on_vox: bool = True,
+               vox_id: str | None = None) -> dict[int, str]:
+    """index -> Voxxy voice for each Voxxy-spoken speaker whose voice id Voxxy does not serve.
+
+    A speaker is Voxxy-spoken when it has no voice_model override and the profile speaks through
+    Voxxy (on_vox), or when its override is the Voxxy model. Speakers keep distinct voices; a gender
+    pool that runs dry borrows the other one."""
     used = {s.get("voice_id") for s in speakers if s.get("voice_id") in catalog}
     male = [v for v in pools.get("male", []) if v in catalog]
     female = [v for v in pools.get("female", []) if v in catalog]
     spare = [v for v, meta in catalog.items() if not meta.get("persona") and v not in male + female]
     mapping = {}
     for index, speaker in enumerate(speakers):
-        if speaker.get("voice_model") or speaker.get("voice_id") in catalog:
+        override = speaker.get("voice_model")
+        spoken_by_vox = (on_vox and not override) or (vox_id is not None and override == vox_id)
+        if not spoken_by_vox or speaker.get("voice_id") in catalog:
             continue
         gender = stock_gender(speaker.get("voice_id", ""))
         order = {"male": male + female, "female": female + male}.get(gender, female + male if index % 2 else male + female)
@@ -267,27 +280,6 @@ def plan_state(state: dict, config: dict, catalog: dict, personas: dict, force_d
     current = state["defaults"].get("default_text_to_speech_model")
     if not live(current, TTS) or (force_default and (not model or current != model["id"])):
         defaults["default_text_to_speech_model"] = vox
-
-    cast_names = {c["name"] for c in config.get("casts", [])}
-    speakers_plan = []
-    for profile in state["speaker_profiles"]:
-        if profile["name"] in cast_names:
-            continue
-        change = {}
-        on_vox = model and profile.get("voice_model") == model["id"]
-        if not live(profile.get("voice_model"), TTS):
-            change["voice_model"] = vox
-            on_vox = True
-        if on_vox:
-            try:
-                mapping = map_voices(profile.get("speakers", []), catalog, config.get("voicePools", {}))
-            except InstallError as error:
-                unresolved.append(f"speaker_profile {profile['name']}: {error}")
-                continue
-            if mapping:
-                change["voices"] = {profile["speakers"][i]["name"]: v for i, v in mapping.items()}
-        if change:
-            speakers_plan.append({"id": profile["id"], "name": profile["name"], **change})
 
     profiles_by_name = {p["name"]: p for p in state["speaker_profiles"]}
     episodes_by_name = {p["name"]: p for p in state["episode_profiles"]}
@@ -324,6 +316,40 @@ def plan_state(state: dict, config: dict, catalog: dict, personas: dict, force_d
         if action or episode:
             casts.append({"name": cast["name"], "speaker_profile": action, "episode_profile": episode,
                           "speakers": speakers})
+
+    # Every other profile (an existing cast included) keeps its text; only broken model references
+    # and voice ids Voxxy cannot speak are repaired. A profile with no voice_model inherits the default.
+    rewriting = {c["name"] for c in casts if c["speaker_profile"]}
+    default_is_vox = bool(defaults) or bool(model and current == model["id"])
+    speakers_plan = []
+    for profile in state["speaker_profiles"]:
+        if profile["name"] in rewriting:
+            continue
+        change = {}
+        voice_model = profile.get("voice_model")
+        if voice_model and not live(voice_model, TTS):
+            change["voice_model"] = vox
+            on_vox = True
+        elif voice_model:
+            on_vox = bool(model and voice_model == model["id"])
+        else:
+            on_vox = default_is_vox
+        speakers = profile.get("speakers", [])
+        stale = [i for i, s in enumerate(speakers) if s.get("voice_model") and not live(s["voice_model"], TTS)]
+        if stale:
+            change["clear_overrides"] = [{"index": i, "speaker": speakers[i].get("name"),
+                                          "voice_model": speakers[i]["voice_model"]} for i in stale]
+        view = [dict(s, voice_model=None) if i in stale else s for i, s in enumerate(speakers)]
+        try:
+            mapping = map_voices(view, catalog, config.get("voicePools", {}), on_vox, model and model["id"])
+        except InstallError as error:
+            unresolved.append(f"speaker_profile {profile['name']}: {error}")
+            continue
+        if mapping:
+            change["voices"] = [{"index": i, "speaker": speakers[i].get("name"), "from": speakers[i].get("voice_id"),
+                                 "voice": v} for i, v in sorted(mapping.items())]
+        if change:
+            speakers_plan.append({"id": profile["id"], "name": profile["name"], **change})
 
     return {
         "credential": credential and {"id": credential["id"], "name": credential.get("name")},
@@ -412,15 +438,17 @@ def install(api: Api, config: dict, catalog: dict, personas: dict, key: str, for
     for change in plan["speaker_profiles"]:
         current = next(p for p in state["speaker_profiles"] if p["id"] == change["id"])
         speakers = [dict(s) for s in current["speakers"]]
-        for speaker in speakers:
-            if speaker["name"] in change.get("voices", {}):
-                speaker["voice_id"] = change["voices"][speaker["name"]]
+        for item in change.get("clear_overrides", []):
+            speakers[item["index"]].pop("voice_model", None)
+        for item in change.get("voices", []):
+            speakers[item["index"]]["voice_id"] = item["voice"]
         body = {"name": current["name"], "description": current.get("description") or "",
                 "voice_model": model["id"] if "voice_model" in change else current.get("voice_model"),
                 "speakers": speakers}
         api.call("PUT", f"/speaker-profiles/{api.quoted(change['id'])}", body)
         done["speaker_profiles"].append({"name": current["name"], "voice_model": body["voice_model"],
-                                         "voices": change.get("voices", {})})
+                                         "voices": change.get("voices", []),
+                                         "cleared_overrides": change.get("clear_overrides", [])})
 
     template = next((p for p in state["episode_profiles"] if p["name"] == config.get("episodeTemplate")), None)
     for cast_plan in plan["casts"]:
@@ -500,8 +528,11 @@ def main(argv: list[str] | None = None) -> int:
             ok = clean(plan)
             print(json.dumps({"clean": ok, **printable(plan)}, indent=1))
             return 1 if not ok else 2 if plan["unresolved"] else 0
-        print(json.dumps(install(api, config, catalog, personas, key, args.force_default, args.refresh_casts,
-                                 args.rotate), indent=1))
+        done = install(api, config, catalog, personas, key, args.force_default, args.refresh_casts, args.rotate)
+        print(json.dumps(done, indent=1))
+        if done["unresolved"]:
+            print("voxxy-open-notebook: installed, but some items are unresolved (see above)", file=sys.stderr)
+            return 2
         return 0
     except InstallError as error:
         print(f"voxxy-open-notebook: {error}", file=sys.stderr)

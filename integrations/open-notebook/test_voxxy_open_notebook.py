@@ -138,6 +138,38 @@ class PersonaTests(unittest.TestCase):
         self.assertEqual(von.clip("One two. Three four five six seven.", 20), "One two. Three four…")
 
 
+class NumberedPersonaTests(unittest.TestCase):
+    def test_numbered_speech_rules_and_core_joke(self):
+        text = """---
+name: Dr. Test
+voices: [t]
+description: A test.
+---
+
+# Dr. Test
+
+Intro line.
+
+## The core joke
+
+He is **confident** and wrong.
+
+## Speech rules (apply these hard)
+
+1. **Inject r's**, into
+   words.
+2. Catchphrases: "Check it out!"
+"""
+        persona = von.parse_persona(text)
+        self.assertEqual(persona["tics"], ["Inject r's, into words.", 'Catchphrases: "Check it out!"'])
+        self.assertEqual(persona["worldview"], "He is confident and wrong.")
+
+    def test_every_shipped_persona_yields_speech_rules(self):
+        for slug, persona in von.load_personas(von.REPO / "plugins/voice-persona/personas").items():
+            with self.subTest(slug):
+                self.assertTrue(persona["tics"] and persona["intro"] and persona["name"])
+
+
 class VoiceMappingTests(unittest.TestCase):
     def test_stock_genders(self):
         self.assertEqual(von.stock_gender("echo"), "male")
@@ -155,6 +187,10 @@ class VoiceMappingTests(unittest.TestCase):
                     {"name": "c", "voice_id": "echo"}]
         self.assertEqual(von.map_voices(speakers, CATALOG, CONFIG["voicePools"]), {2: "house-m2"})
 
+    def test_speaker_overriding_to_voxxy_is_mapped_on_a_foreign_profile(self):
+        speakers = [{"name": "a", "voice_id": "echo"}, {"name": "b", "voice_id": "echo", "voice_model": "model:vox"}]
+        self.assertEqual(von.map_voices(speakers, CATALOG, CONFIG["voicePools"], False, "model:vox"), {1: "house-m1"})
+
 
 class PlanTests(unittest.TestCase):
     def plan(self, state=None, **kw):
@@ -165,7 +201,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(plan["create_credential"] and plan["register_model"])
         self.assertIn("default_text_to_speech_model", plan["defaults"])
         tech = next(p for p in plan["speaker_profiles"] if p["name"] == "tech_experts")
-        self.assertEqual(tech["voices"], {"A": "house-m1", "B": "house-m2"})
+        self.assertEqual([(v["speaker"], v["voice"]) for v in tech["voices"]], [("A", "house-m1"), ("B", "house-m2")])
         self.assertEqual(plan["casts"][0]["speaker_profile"], "create")
         self.assertEqual(plan["casts"][0]["episode_profile"], "create")
         self.assertEqual(plan["unresolved"], [])
@@ -179,6 +215,24 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan["defaults"], {})
         self.assertNotIn("tech_experts", [p["name"] for p in plan["speaker_profiles"]])
         self.assertIn("default_text_to_speech_model", self.plan(state, force_default=True)["defaults"])
+
+    def test_unset_profile_model_inheriting_a_live_default_is_kept(self):
+        state = instance()
+        state["models"].append({"id": "model:eleven", "name": "eleven", "type": "text_to_speech", "credential": "c:x"})
+        state["defaults"]["default_text_to_speech_model"] = "model:eleven"
+        state["speaker_profiles"][0]["voice_model"] = None
+        self.assertNotIn("tech_experts", [p["name"] for p in self.plan(state)["speaker_profiles"]])
+        state["defaults"]["default_text_to_speech_model"] = "model:gone"  # inherits a dead default -> Voxxy
+        tech = next(p for p in self.plan(state)["speaker_profiles"] if p["name"] == "tech_experts")
+        self.assertNotIn("voice_model", tech)  # still inherits; only the voices change
+        self.assertEqual(len(tech["voices"]), 2)
+
+    def test_stale_speaker_override_is_cleared_and_mapped(self):
+        state = instance()
+        state["speaker_profiles"][0]["speakers"][0]["voice_model"] = "model:deleted"
+        tech = next(p for p in self.plan(state)["speaker_profiles"] if p["name"] == "tech_experts")
+        self.assertEqual([c["index"] for c in tech["clear_overrides"]], [0])
+        self.assertEqual([v["index"] for v in tech["voices"]], [0, 1])
 
     def test_foreign_named_voxxy_credential_fails_closed(self):
         state = instance()
@@ -224,6 +278,36 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(again["credential"].startswith("kept"))
         writes_after = [c for c in api.calls if c[0] != "GET"][writes:]
         self.assertEqual([c for c in writes_after if not c[1].endswith("/test")], [])
+
+    def test_duplicate_speaker_names_get_distinct_voices(self):
+        state = instance()
+        for speaker in state["speaker_profiles"][0]["speakers"]:
+            speaker["name"] = "A"
+        api = FakeApi(state)
+        von.install(api, CONFIG, CATALOG, PERSONAS, "key", False, False, False)
+        tech = next(p for p in api.state["speaker_profiles"] if p["name"] == "tech_experts")
+        self.assertEqual([s["voice_id"] for s in tech["speakers"]], ["house-m1", "house-m2"])
+
+    def test_stale_override_is_removed_on_install(self):
+        state = instance()
+        state["speaker_profiles"][0]["speakers"][1]["voice_model"] = "model:deleted"
+        api = FakeApi(state)
+        von.install(api, CONFIG, CATALOG, PERSONAS, "key", False, False, False)
+        tech = next(p for p in api.state["speaker_profiles"] if p["name"] == "tech_experts")
+        self.assertNotIn("voice_model", tech["speakers"][1])
+
+    def test_broken_existing_cast_is_repaired_without_rewriting_its_text(self):
+        api = FakeApi(instance())
+        von.install(api, CONFIG, CATALOG, PERSONAS, "key", False, False, False)
+        cast = next(p for p in api.state["speaker_profiles"] if p["name"] == "voxxy_rm")
+        cast["voice_model"] = "model:deleted"
+        cast["speakers"][0].update(voice_id="echo", personality="operator edit")
+        plan = von.plan_state(api.state, CONFIG, CATALOG, PERSONAS)
+        self.assertFalse(von.clean(plan))
+        von.install(api, CONFIG, CATALOG, PERSONAS, "key", False, False, False)
+        self.assertEqual(cast["speakers"][0]["personality"], "operator edit")
+        self.assertIn(cast["speakers"][0]["voice_id"], CATALOG)
+        self.assertNotEqual(cast["voice_model"], "model:deleted")
 
     def test_edited_cast_is_kept_until_refresh(self):
         api = FakeApi(instance())

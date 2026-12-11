@@ -174,8 +174,14 @@ def test_voices_catalog_hides_voices_that_may_not_speak(vox) -> None:
     client.repo.voices["none-persona"] = Voice(  # type: ignore[attr-defined]
         name="none-persona", display_name="NP", wav_path="rick.wav", duration_s=10.0, prompt_text=None,
         tags=[], persona="none")
+    client.repo.voices["lost"] = Voice(  # type: ignore[attr-defined]
+        name="lost", display_name="Lost", wav_path="does-not-exist.wav", duration_s=10.0, prompt_text=None, tags=[])
+    client.repo.voices[" padded "] = Voice(  # type: ignore[attr-defined]
+        name=" padded ", display_name="Padded", wav_path="rick.wav", duration_s=10.0, prompt_text=None, tags=[])
     ids = {v["id"]: v for v in client.get("/v1/audio/voices").json()["voices"]}
     assert "pending" not in ids
+    assert "lost" not in ids  # speech would 500 on the missing reference clip
+    assert " padded " not in ids  # speech strips the id and would fall back to the default voice
     assert ids["none-persona"]["persona"] is None
 
 

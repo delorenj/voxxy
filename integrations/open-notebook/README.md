@@ -8,7 +8,7 @@ Voxxy core serving the OpenAI-compatible speech API: `POST /v1/audio/speech` and
 
 ```bash
 python3 integrations/open-notebook/voxxy_open_notebook.py plan      # read-only: what install would change
-python3 integrations/open-notebook/voxxy_open_notebook.py install   # apply it; safe to rerun
+python3 integrations/open-notebook/voxxy_open_notebook.py install   # apply it; safe to rerun; 2 = done but some items unresolved
 python3 integrations/open-notebook/voxxy_open_notebook.py check     # 0 clean, 1 drift, 2 unresolved refs
 python3 integrations/open-notebook/voxxy_open_notebook.py probe     # synthesize through Open Notebook's TTS test
 ```
@@ -31,7 +31,10 @@ deployment come from `open-notebook.json`. Point at another instance with
    Voxxy. Stock voice ids Voxxy does not serve (OpenAI `echo`/`nova`, Azure
    `en-US-AndrewNeural`, ...) are mapped by gender to the `voicePools` voices.
    Each speaker in a profile gets a different voice. A profile on another live
-   TTS model is left alone.
+   TTS model is left alone. A profile with no voice model inherits the default TTS, so it
+   is only re-voiced when that default is Voxxy. Per-speaker voice-model
+   overrides that point at a deleted model are removed. Existing casts go
+   through the same repair, so their text is kept.
 5. Creates one speaker profile and one episode profile for each cast in the
    source. A cast's speakers are Voxxy voices that carry a persona. The speaker
    name, backstory and personality are built from the persona file

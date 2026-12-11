@@ -1059,13 +1059,15 @@ async def openai_voices() -> dict:
 
     The shape is the one esperanto's ``openai-compatible`` TTS provider reads (Open Notebook validates
     podcast speakers against it): ``{"voices": [{"id", "name", "gender", "language_code", "description"}]}``.
-    Only voices that may speak are listed (``synthesis_block_reason``), so a client never picks a voice that
-    would answer 403. ``persona`` and ``tags`` ride along for clients that cast speakers from personas.
+    Only voices that ``/v1/audio/speech`` will really speak in are listed: consent allows them
+    (``synthesis_block_reason``), their reference clip is on disk, and their id survives the request's
+    whitespace strip. Anything else would answer 403/500 or quietly fall back to the default voice.
+    ``persona`` and ``tags`` ride along for clients that cast speakers from personas.
     """
     assert _repo is not None
     voices = []
     for v in await _repo.list():
-        if consent_mod.synthesis_block_reason(v.tags):
+        if consent_mod.synthesis_block_reason(v.tags) or v.name != v.name.strip() or not v.abs_path.exists():
             continue
         tags = consent_mod.public_tags(v.tags)
         persona = v.persona if v.persona and v.persona != "none" else None
