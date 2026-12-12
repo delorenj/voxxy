@@ -10,6 +10,8 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app import clients as clients_mod
+
 # The web app: the shell at "/" and every static asset under this prefix are public, since the page
 # is what asks for the key. The data routes it calls stay protected.
 PUBLIC_STATIC_PREFIX = "/ui/"
@@ -20,6 +22,7 @@ PUBLIC_EXACT_PATHS = frozenset({
     "/app-config",
     "/install.sh",
     "/bin/vox-speak",
+    "/join",  # the page a client-key join link opens in a browser; the code stays in the fragment
 })
 
 
@@ -49,11 +52,15 @@ def operator_key_conflict() -> bool:
 # Routes only the operator may use. The middleware lets the operator key through on these (and only
 # these) when it differs from VOX_API_KEY; the routes themselves then demand the operator key.
 OPERATOR_PREFIX = "/consent/reviews"
+OPERATOR_PREFIXES = (OPERATOR_PREFIX, "/clients")  # /clients: client keys (app/clients.py), invited by the operator
+
+# Spending a single-use join link (app/clients.py) carries no key: the code in the body is the credential.
+PUBLIC_POST_PATHS = frozenset({"/clients/join"})
 
 
 def is_operator_path(path: str) -> bool:
     normalized = path.rstrip("/")
-    return normalized == OPERATOR_PREFIX or normalized.startswith(OPERATOR_PREFIX + "/")
+    return any(normalized == p or normalized.startswith(p + "/") for p in OPERATOR_PREFIXES)
 
 
 OPEN_PRINCIPAL = "open"
@@ -108,6 +115,11 @@ def principal_for(headers: Headers) -> str:
     return key_principal(key)
 
 
+def presented_key(headers: Headers) -> str | None:
+    """The key a request carries (Bearer first, then X-API-Key), unchecked: only for a client-key lookup by hash."""
+    return extract_bearer_token(headers.get("authorization")) or (headers.get("x-api-key") or "").strip() or None
+
+
 def extract_bearer_token(value: str | None) -> str | None:
     if value is None:
         return None
@@ -119,6 +131,8 @@ def extract_bearer_token(value: str | None) -> str | None:
 
 
 def is_public_request(method: str, path: str) -> bool:
+    if method.upper() == "POST" and path.rstrip("/") in PUBLIC_POST_PATHS:
+        return True
     if method.upper() not in {"GET", "HEAD"}:
         return False
 
@@ -171,6 +185,13 @@ class ApiKeyAuthMiddleware:
         if operator_key and is_operator_path(path) and headers_have_valid_api_key(headers, operator_key):
             await self.app(scope, receive, send)
             return
+        registry = clients_mod.current()
+        presented = presented_key(headers)
+        if registry is not None and presented:
+            client = await registry.lookup(presented)
+            if client is not None:
+                await registry.admit(client, scope, receive, send, self.app)
+                return
 
         response = JSONResponse(
             status_code=401,

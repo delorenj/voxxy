@@ -70,6 +70,7 @@ from fastmcp import FastMCP
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import audio as audio_codec
+from app import clients as clients_mod
 from app import consent as consent_mod
 from app import consent_store as consent_store_mod
 from app import edition as edition_mod
@@ -568,6 +569,7 @@ async def lifespan(app: FastAPI):
     _engine = EngineOrchestrator(_build_engine_chain())
     _consent_gate = consent_mod.ConsentGate(
         consent_store_mod.PgConsentStore(_repo.pool), consent_mod.default_providers())
+    clients_mod.install(clients_mod.Clients(clients_mod.PgClientStore(_repo.pool)))
     await _retag_legacy_consent()
     if os.environ.get("VOX_CONSENT_PRELOAD", "1").strip() not in ("0", "false", "no"):
         # Load the models in the background so the first person to record does not wait for a download.
@@ -1054,7 +1056,7 @@ def _voice_gender(tags: list[str]) -> str:
 
 
 @app.get("/v1/audio/voices")
-async def openai_voices() -> dict:
+async def openai_voices(request: Request) -> dict:
     """The voice catalog for OpenAI-compatible TTS clients that list voices before speaking.
 
     The shape is the one esperanto's ``openai-compatible`` TTS provider reads (Open Notebook validates
@@ -1066,8 +1068,11 @@ async def openai_voices() -> dict:
     """
     assert _repo is not None
     voices = []
+    only = clients_mod.allowed_voices(request)  # a client key sees only its own voices
     for v in await _repo.list():
         if consent_mod.synthesis_block_reason(v.tags) or v.name != v.name.strip() or not v.abs_path.exists():
+            continue
+        if only is not None and v.name not in only:
             continue
         tags = consent_mod.public_tags(v.tags)
         persona = v.persona if v.persona and v.persona != "none" else None
@@ -1189,9 +1194,95 @@ async def sink_events(key: str) -> StreamingResponse:
 
 
 @app.get("/voices", response_model=list[VoiceOut])
-async def list_voices() -> list[VoiceOut]:
+async def list_voices(request: Request) -> list[VoiceOut]:
     assert _repo is not None
-    return [VoiceOut.from_model(v) for v in await _repo.list()]
+    only = clients_mod.allowed_voices(request)  # a client key sees only its own voices
+    return [VoiceOut.from_model(v) for v in await _repo.list() if only is None or v.name in only]
+
+
+# ---------- client keys (app/clients.py): the operator invites, the client joins once ----------
+
+class ClientInviteIn(BaseModel):
+    voices: list[str]
+    daily_chars: int = 20_000
+
+
+class ClientJoinIn(BaseModel):
+    code: str
+
+
+def _clients() -> clients_mod.Clients:
+    registry = clients_mod.current()
+    if registry is None:
+        raise HTTPException(503, "client keys are not available", headers={"X-Vox-Error": "no_client_store"})
+    return registry
+
+
+def _refused(exc: clients_mod.Refused) -> HTTPException:
+    return HTTPException(exc.status, exc.detail, headers={"X-Vox-Error": exc.code})
+
+
+@app.post("/clients/{name}/invite")
+async def invite_client(name: str, body: ClientInviteIn, request: Request) -> dict:
+    """Operator key. A single-use join link for one client: its voices (each must be speakable now) and daily
+    character budget. Re-inviting updates the voices and budget and voids the previous unused link; a client that
+    already joined keeps its key until it joins again."""
+    _require_operator(request)
+    assert _repo is not None
+    for voice in body.voices if isinstance(body.voices, list) else []:
+        v = await _repo.get(voice)
+        if v is None or consent_mod.synthesis_block_reason(v.tags):
+            raise HTTPException(422, f"voice {voice!r} does not exist or may not be spoken",
+                                headers={"X-Vox-Error": "invalid_voices"})
+    try:
+        client, code = await _clients().invite(name, body.voices, body.daily_chars)
+    except clients_mod.Refused as exc:
+        raise _refused(exc) from None
+    return {**client.view(), "link": f"{_public_base_url(request)}/join#{code}",
+            "expires_in": clients_mod.INVITE_TTL_SECONDS}
+
+
+@app.get("/clients")
+async def list_clients(request: Request) -> list[dict]:
+    """Operator key. Every client: voices, budget, joined or not. Never a key."""
+    _require_operator(request)
+    return [c.view() for c in await _clients().store.list()]
+
+
+@app.delete("/clients/{name}")
+async def revoke_client(name: str, request: Request) -> dict:
+    """Operator key. The client's key stops working at once and its unused link is voided."""
+    _require_operator(request)
+    if not await _clients().revoke(name):
+        raise HTTPException(404, "no such client")
+    return {"name": name, "revoked": True}
+
+
+@app.post("/clients/join")
+async def join_client(body: ClientJoinIn, request: Request) -> dict:
+    """Public: the code IS the credential, once. Mints the client's key now and returns it this one time."""
+    try:
+        client, key = await _clients().join(body.code)
+    except clients_mod.Refused as exc:
+        raise _refused(exc) from None
+    return {"name": client.name, "url": _public_base_url(request), "key": key, "voices": list(client.voices),
+            "daily_chars": client.daily_chars}
+
+
+_JOIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Join Voxxy</title></head><body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem">
+<h1>Join Voxxy</h1><p>This link gives one computer its own Voxxy key, once. Open Terminal and run, with this page's full
+address (including the part after <code>#</code>) between the quotes:</p>
+<pre>voxxy join '<em>this page's address</em>'</pre>
+<p>The key goes into your login Keychain on a Mac (a private file elsewhere). The link works once and expires after
+7 days.</p></body></html>"""
+
+
+@app.get("/join", include_in_schema=False)
+async def join_page() -> Response:
+    return Response(content=_JOIN_PAGE, media_type="text/html",
+                    headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
 
 @app.get("/voices/{name}", response_model=VoiceOut)
