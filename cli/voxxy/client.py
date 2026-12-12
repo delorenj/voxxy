@@ -54,14 +54,21 @@ def _read_file_ref(ref: str) -> str | None:
 
 
 def is_key_ref(ref: str) -> bool:
-    """A reference the CLI can resolve: ``op://...`` (DeLoSecrets) or ``file:<path>[#NAME]``."""
-    return ref.startswith("op://") or ref.startswith("file:")
+    """A reference the CLI can resolve: ``op://...`` (DeLoSecrets), ``file:<path>[#NAME]``, or
+    ``keychain:<service>/<account>`` (the macOS login Keychain, where ``voxxy join`` keeps a client key)."""
+    return ref.startswith(("op://", "file:", "keychain:"))
 
 
 def _resolve_ref(ref: str) -> str | None:
     """Resolve a key reference once per process (``op read``, or a local file); a failed read is None."""
     if ref.startswith("file:"):
         return _read_file_ref(ref)
+    if ref.startswith("keychain:"):
+        if ref not in _REF_CACHE:
+            from voxxy.keystore import keychain_read
+
+            _REF_CACHE[ref] = keychain_read(ref)
+        return _REF_CACHE[ref]
     if ref not in _REF_CACHE:
         import subprocess
 
@@ -327,6 +334,23 @@ class VoxClient:
     def consent_review_audio(self, record_id: str, which: str = "consent") -> bytes:
         """GET /consent/reviews/{id}/audio: the recording behind a record (``consent`` or ``reference``)."""
         return self._request("GET", f"/consent/reviews/{record_id}/audio", params={"which": which}).content
+
+    def invite_client(self, name: str, voices: list[str], daily_chars: int) -> dict:
+        """POST /clients/{name}/invite: a single-use join link for one client (operator key)."""
+        return self._request("POST", f"/clients/{name}/invite",
+                             json={"voices": voices, "daily_chars": daily_chars}).json()
+
+    def list_clients(self) -> list[dict]:
+        """GET /clients: every client, its voices, budget and whether it joined; never a key (operator key)."""
+        return self._request("GET", "/clients").json()
+
+    def revoke_client(self, name: str) -> dict:
+        """DELETE /clients/{name}: the client's key stops working now (operator key)."""
+        return self._request("DELETE", f"/clients/{name}").json()
+
+    def join_client(self, code: str) -> dict:
+        """POST /clients/join: spend a join code; the one response that ever carries the client's key (no key)."""
+        return self._request("POST", "/clients/join", json={"code": code}).json()
 
     def license_status(self) -> dict:
         """GET /license: the self-hosted license state, reason, id and dates (API key)."""

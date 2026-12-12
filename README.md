@@ -149,6 +149,10 @@ voxxy listen [flags]                 become a sink: play what other hosts send h
                                      flags: --key, --url, --player, --print-only, --once
 voxxy sink status [KEY]              how many machines are listening on a sink
 
+voxxy join '<link>' [--replace]      this computer gets its own scoped client key (one-time link)
+voxxy clients invite <name> -v <voice>... [--daily-chars N]   operator: make a join link
+voxxy clients list | revoke <name>   operator: see or stop client keys
+
 voxxy health                         /healthz formatted; exit code reflects status
 voxxy logs <service>                 docker logs -f {core|voxcpm|vibevoice}
 voxxy version                        CLI + server version
@@ -241,6 +245,29 @@ Clients can send either header shape; Voxxy accepts both:
 -H "X-API-Key: $VOX_API_KEY"
 # or send the same value as a Bearer token
 ```
+
+### Client keys: a scoped key per person, by one-time link
+
+The root `VOX_API_KEY` can do everything, so it never leaves DeLoNET. Someone outside it gets a **client key**
+instead: it can speak only the voices it was invited with, within a daily character budget, on the local engines
+only (never ElevenLabs), and it can list just those voices. It cannot add, change or delete voices, use MCP, sinks or
+any operator route. Every other request with it is a `403 client_key_scope`.
+
+```bash
+# operator (VOX_OPERATOR_KEY or VOX_OPERATOR_KEY_REF): one link, works once, 7 days
+voxxy clients invite pete -v house-f1 -v house-m1 --daily-chars 20000
+# → https://vox.delo.sh/join#<code>
+
+# on their computer
+voxxy join 'https://vox.delo.sh/join#<code>'
+voxxy speak "hello"
+```
+
+`voxxy join` spends the code (`POST /clients/join`, the only response that ever carries the key), keeps the key in the
+login Keychain on a Mac (`keychain:io.automaticai.voxxy/<host>`) or a 0600 file elsewhere (`file:~/.config/voxxy/key-<host>`),
+and writes only that reference to `config.toml`. The server stores the key's sha256, never the key. Re-inviting changes a
+client's voices and budget and voids an unused link; `voxxy clients revoke <name>` stops the key at once. Tables:
+`migrations/005_clients.sql`.
 
 ### HTTP examples
 

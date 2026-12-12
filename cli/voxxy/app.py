@@ -13,6 +13,7 @@ import sys
 import typer
 
 from voxxy import _bundle
+from voxxy.commands import clients as clients_commands
 from voxxy.commands import consent as consent_commands
 from voxxy.commands import daemon as daemon_commands
 from voxxy.commands import engine as engine_commands
@@ -39,6 +40,7 @@ voice_app = typer.Typer(help=(
 sink_app = typer.Typer(help="Sink relay: route audio to the machine you're at.")
 consent_app = typer.Typer(help="Consent review queue (operator key): reviews, approve, reject, audio.")
 license_app = typer.Typer(help="Self-hosted license key: show, import.")
+clients_app = typer.Typer(help="Scoped client keys (operator key): invite, list, revoke.")
 
 app.add_typer(daemon_app, name="daemon")
 app.add_typer(engine_app, name="engine")
@@ -46,6 +48,7 @@ app.add_typer(voice_app, name="voice")
 app.add_typer(sink_app, name="sink")
 app.add_typer(consent_app, name="consent")
 app.add_typer(license_app, name="license")
+app.add_typer(clients_app, name="clients")
 
 
 @app.callback()
@@ -75,11 +78,13 @@ util_commands.register(app)
 speak_commands.register(app)
 listen_commands.register(app)
 setup_commands.register(app)
+clients_commands.register_join(app)
 
 # Engine, voice, and daemon commands.
 engine_commands.register(engine_app)
 voice_commands.register(voice_app)
 consent_commands.register(consent_app)
+clients_commands.register(clients_app)
 license_commands.register(license_app)
 listen_commands.register_sink(sink_app)
 daemon_commands.register(daemon_app)
