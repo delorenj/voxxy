@@ -54,7 +54,7 @@ def _read_file_ref(ref: str) -> str | None:
 
 
 def is_key_ref(ref: str) -> bool:
-    """A reference the CLI can resolve: ``op://...`` (DeLoSecrets), ``file:<path>[#NAME]``, or
+    """A reference the CLI can resolve: ``op://...`` (a secret manager), ``file:<path>[#NAME]``, or
     ``keychain:<service>/<account>`` (the macOS login Keychain, where ``voxxy join`` keeps a client key)."""
     return ref.startswith(("op://", "file:", "keychain:"))
 

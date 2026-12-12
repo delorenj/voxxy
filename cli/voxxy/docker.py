@@ -1,4 +1,4 @@
-"""Docker + DeLoSecrets subprocess helpers for the voxxy CLI.
+"""Docker + secret-manager (op) subprocess helpers for the voxxy CLI.
 
 Design notes:
 - All stack mutations go through `op run --env-file .env.template -- docker compose ...`
