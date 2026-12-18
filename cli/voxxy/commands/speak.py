@@ -7,10 +7,11 @@ shim forwarding here.
 
 Behavior modes (mirroring the bash original):
 
-- **play** (default on TTY stdout): fetch WAV bytes, pipe to the local
-  player (default ``paplay`` on Linux, overridable via ``VOX_PLAYER`` or
-  ``--player``).
-- **raw** (default on non-TTY stdout): write WAV bytes to stdout. Supports
+- **play** (default when stdout is a TTY, ``/dev/null`` or closed): fetch WAV
+  bytes, pipe to the local player (default ``paplay`` on Linux, overridable via
+  ``VOX_PLAYER`` or ``--player``). A launcher that discards stdout (a tray menu,
+  a desktop entry, a systemd unit) means "say it", not "write bytes nowhere".
+- **raw** (default when stdout is a pipe, socket or file): write WAV bytes to stdout. Supports
   the classic ``voxxy speak --raw "hi" > out.wav`` and
   ``ssh host voxxy speak --raw "hi" | paplay`` patterns.
 - **out FILE**: fetch OGG (via ``/synthesize-url``) and save to file.
@@ -42,6 +43,7 @@ from __future__ import annotations
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +77,29 @@ from voxxy.playback import (  # noqa: F401
 )
 
 console = Console(stderr=True)  # progress/status → stderr, keep stdout clean for --raw
+
+
+def stdout_takes_bytes(fd: Optional[int] = None) -> bool:
+    """Whether auto mode should write WAV bytes to stdout rather than play them.
+
+    Only a pipe, a socket or a regular file can carry the bytes anywhere. A TTY,
+    a character device such as ``/dev/null`` or a closed stdout cannot: a GUI
+    launcher (the HeyMa tray's test line, a desktop entry, a systemd unit) starts
+    ``voxxy speak`` with stdout on ``/dev/null``, and the old ``isatty`` rule sent
+    the audio there, so nothing was heard and nothing failed.
+    """
+    if fd is None:
+        try:
+            fd = sys.stdout.fileno()
+        except (AttributeError, OSError, ValueError):
+            return False
+    try:
+        if os.isatty(fd):
+            return False
+        mode = os.fstat(fd).st_mode
+    except OSError:
+        return False
+    return stat.S_ISFIFO(mode) or stat.S_ISREG(mode) or stat.S_ISSOCK(mode)
 
 
 def register(app: typer.Typer) -> None:
@@ -187,7 +212,7 @@ def speak(
     elif play:
         mode = "play"
     else:
-        mode = "play" if sys.stdout.isatty() else "raw"
+        mode = "raw" if stdout_takes_bytes() else "play"
 
     # A --via target that resolves to *this* machine would ssh into ourselves —
     # the common VOX_REMOTE_HOST=<this box's own name/IP> misconfig (e.g. a shell
