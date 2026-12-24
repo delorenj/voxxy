@@ -18,6 +18,8 @@ from urllib.parse import urljoin
 
 import httpx
 
+from agent.op_ref_guard import refuse_op_ref
+from agent.secret_scope import get_secret, get_secret_str
 from agent.tts_provider import TTSProvider
 
 logger = logging.getLogger(__name__)
@@ -311,12 +313,14 @@ class VoxTTSProvider(TTSProvider):
 
     def _resolve_api_key(self) -> Optional[str]:
         config = self._service_config()
-        value = self._api_key or config.get("api_key") or os.environ.get("VOX_API_KEY")
+        value = self._api_key or config.get("api_key") or get_secret_str("VOX_API_KEY")
         if value:
-            return str(value).strip() or None
-        # A DeLoSecrets reference (config `api_key_ref` or $VOX_API_KEY_REF), read once.
-        ref = str(config.get("api_key_ref") or os.environ.get("VOX_API_KEY_REF") or "").strip()
-        return _read_op_ref(ref) if ref else None
+            return refuse_op_ref("VOX_API_KEY", str(value).strip(), reader="vox") or None
+        # A reference is a pointer rather than a credential, so use the scoped
+        # raw accessor here; get_secret_str deliberately rejects op:// values.
+        ref = str(config.get("api_key_ref") or get_secret("VOX_API_KEY_REF") or "").strip()
+        value = _read_op_ref(ref) if ref else None
+        return refuse_op_ref("VOX_API_KEY_REF", value, reader="vox") or None
 
     def _headers(self) -> Dict[str, str]:
         headers = {"Accept": "audio/wav, audio/ogg, application/json"}
@@ -439,8 +443,9 @@ def _read_op_ref(ref: str) -> Optional[str]:
             value = done.stdout.strip() if done.returncode == 0 else ""
         except (OSError, subprocess.TimeoutExpired):
             value = ""
+        value = refuse_op_ref("VOX_API_KEY_REF", value, reader="vox") or ""
         if not value:
-            logger.warning("vox: could not read the API key reference %s; this request goes unauthenticated", ref)
+            logger.warning("vox: could not read the API key reference; this request goes unauthenticated")
             return None
         _OP_REF_CACHE[ref] = value
     return _OP_REF_CACHE[ref]
